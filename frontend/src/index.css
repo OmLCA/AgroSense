@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #234D35;
+  --color-leaf: #5B8C51;
+  --color-sage: #A8B99A;
+  --color-cream: #F6F4E9;
+  --color-beige: #E8DFC9;
+  --color-ink: #26352B;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F6F4E9;
+    color: #26352B;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Custom range slider styling for the Soil pH input */
+input[type="range"].ph-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].ph-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #234D35;
+  border: 3px solid #F6F4E9;
+  box-shadow: 0 2px 8px rgba(35, 77, 53, 0.35);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+input[type="range"].ph-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  background: #5B8C51;
+}
+
+input[type="range"].ph-slider::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #234D35;
+  border: 3px solid #F6F4E9;
+  box-shadow: 0 2px 8px rgba(35, 77, 53, 0.35);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
