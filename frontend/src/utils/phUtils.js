@@ -10,7 +10,12 @@ export const MAX_PH = 14;
  * Returns { valid: boolean, value: number | null, error: string }.
  */
 export function validatePhInput(rawValue) {
-  if (rawValue === '' || rawValue === null || rawValue === undefined) {
+  if (
+    rawValue === '' ||
+    rawValue === null ||
+    rawValue === undefined ||
+    (typeof rawValue === 'string' && rawValue.trim() === '')
+  ) {
     return {
       valid: false,
       value: null,

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   Award,
   FlaskConical,
+  Info,
   Loader2,
   RefreshCw,
   RotateCcw,
-  ServerOff,
   Sprout,
 } from 'lucide-react';
 import PhScale from '../components/PhScale';
@@ -20,76 +21,102 @@ export default function ResultsPage() {
   const [searchParams] = useSearchParams();
 
   const rawPh = location.state?.ph ?? searchParams.get('ph');
+  const hasRawPh =
+    rawPh !== null &&
+    rawPh !== undefined &&
+    String(rawPh).trim() !== '';
   const validation = validatePhInput(rawPh);
   const ph = validation.valid ? validation.value : null;
 
-  const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'awaiting_backend'
+  const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
   const [prediction, setPrediction] = useState(null);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  const loadRecommendations = useCallback(
-    async (targetPh, signal) => {
-      setStatus('loading');
-      setPrediction(null);
+  const loadRecommendations = useCallback(async (targetPh, externalSignal) => {
+    setStatus('loading');
+    setPrediction(null);
+    setErrorMessage('');
 
-      try {
-        const result = await fetchCropRecommendations(targetPh, signal);
-        if (!signal?.aborted) {
-          setPrediction(result);
-          setStatus('success');
-        }
-      } catch (err) {
-        if (!signal?.aborted) {
-          setStatus('awaiting_backend');
-        }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort('timeout'), 8000);
+
+    const onExternalAbort = () => controller.abort('unmount');
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timeoutId);
+        return;
       }
-    },
-    []
-  );
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    try {
+      const result = await fetchCropRecommendations(targetPh, controller.signal);
+      if (!externalSignal?.aborted) {
+        setPrediction(result);
+        setStatus('success');
+      }
+    } catch (err) {
+      if (externalSignal?.aborted) return;
+      const message =
+        err?.name === 'AbortError'
+          ? 'The request to the Flask API timed out. Please verify the backend is running and try again.'
+          : err?.message || 'Failed to fetch crop recommendations from the Flask API.';
+      setErrorMessage(message);
+      setStatus('error');
+    } finally {
+      clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (ph === null) return undefined;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-    loadRecommendations(ph, controller.signal).finally(() => {
-      clearTimeout(timeoutId);
-    });
+    loadRecommendations(ph, controller.signal);
 
     return () => {
-      clearTimeout(timeoutId);
       controller.abort();
     };
   }, [ph, loadRecommendations]);
 
-  // Empty state when user visits /results without entering a pH value first
+  // Empty or invalid pH state when visiting /results directly
   if (ph === null) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="rounded-3xl border border-[#E8DFC9] bg-white/85 p-10 text-center shadow-sm">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8DFC9] text-[#234D35]">
-            <FlaskConical className="h-7 w-7" />
+            {hasRawPh ? (
+              <AlertCircle className="h-7 w-7 text-red-600" />
+            ) : (
+              <FlaskConical className="h-7 w-7" />
+            )}
           </div>
           <h1 className="mt-5 font-display text-2xl font-bold text-[#234D35]">
-            No Soil pH Sample Provided
+            {hasRawPh ? 'Invalid Soil pH Value' : 'No Soil pH Sample Provided'}
           </h1>
           <p className="mt-2 text-sm text-[#26352B]/75 max-w-md mx-auto">
-            Enter a valid soil pH value between 0 and 14 on the Soil Analysis page to view your pH scale and crop recommendation slots.
+            {hasRawPh
+              ? validation.error
+              : 'Enter a valid soil pH value between 0 and 14 on the Soil Analysis page to get crop recommendations from the ML model.'}
           </p>
           <Link
             to="/soil-analysis"
             className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#234D35] px-6 py-3 text-sm font-semibold text-[#F6F4E9] transition-colors hover:bg-[#5B8C51]"
           >
             <RotateCcw className="h-4 w-4" />
-            <span>Go to Soil Analysis</span>
+            <span>{hasRawPh ? 'Enter Valid Soil pH' : 'Go to Soil Analysis'}</span>
           </Link>
         </div>
       </div>
     );
   }
 
-  const classification = classifySoilPh(ph);
-  const isLoading = status === 'loading';
+  const displayedPh = prediction?.ph ?? ph;
+  const classification = classifySoilPh(displayedPh);
+  const isLoading = status === 'loading' || status === 'idle';
   const hasRecommendations =
     status === 'success' && prediction?.recommendations?.length > 0;
 
@@ -125,7 +152,7 @@ export default function ResultsPage() {
             </p>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="font-display text-5xl font-bold text-[#234D35]">
-                {ph.toFixed(1)}
+                {Number(displayedPh).toFixed(1)}
               </span>
               <span className="text-sm font-medium text-[#26352B]/60">/ 14.0</span>
             </div>
@@ -142,7 +169,7 @@ export default function ResultsPage() {
           </p>
         </div>
 
-        {/* Prominent Predicted Crop Card (Loading / Empty / Populated) */}
+        {/* Prominent Predicted Crop Card */}
         <div className="lg:col-span-3 rounded-3xl border border-[#E8DFC9] bg-[#234D35] p-7 text-[#F6F4E9] shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#A8B99A]">
@@ -150,14 +177,14 @@ export default function ResultsPage() {
               Primary Predicted Crop
             </span>
 
-            {status === 'awaiting_backend' && (
+            {status === 'error' && (
               <button
                 type="button"
                 onClick={() => loadRecommendations(ph)}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#A8B99A]/40 bg-[#F6F4E9]/10 px-3 py-1 text-xs font-medium text-[#E8DFC9] transition-colors hover:bg-[#F6F4E9]/20"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Retry Backend</span>
+                <span>Retry</span>
               </button>
             )}
           </div>
@@ -169,7 +196,7 @@ export default function ResultsPage() {
               </div>
               <div>
                 <p className="font-display text-2xl font-bold text-[#F6F4E9]">
-                  Contacting ML Model...
+                  Analyzing Soil pH...
                 </p>
                 <p className="mt-1 text-sm text-[#A8B99A]">
                   Requesting Random Forest crop prediction for pH {ph.toFixed(1)}.
@@ -187,7 +214,7 @@ export default function ResultsPage() {
                     {prediction.predictedCrop}
                   </p>
                   <p className="mt-1 text-sm text-[#A8B99A]">
-                    Highest-scoring crop class from the ML model
+                    Top model-ranked crop class for pH {Number(displayedPh).toFixed(1)}
                   </p>
                 </div>
               </div>
@@ -204,17 +231,17 @@ export default function ResultsPage() {
                 )}
             </div>
           ) : (
-            <div className="my-6 rounded-2xl border border-dashed border-[#A8B99A]/40 bg-[#F6F4E9]/5 p-5">
+            <div className="my-6 rounded-2xl border border-dashed border-red-300/45 bg-red-950/30 p-5">
               <div className="flex items-start gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F6F4E9]/10 text-[#E8DFC9]">
-                  <ServerOff className="h-5 w-5" />
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-200">
+                  <AlertCircle className="h-5 w-5" />
                 </div>
                 <div>
                   <p className="font-display text-xl font-bold text-[#F6F4E9]">
-                    Awaiting Python ML Backend
+                    Could Not Load Prediction
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#A8B99A]">
-                    No hardcoded predictions are shown. Connect your Flask or FastAPI Random Forest endpoint (<code className="text-[#E8DFC9]">POST /predict</code>) to populate the primary predicted crop and confidence score here.
+                  <p className="mt-1 text-xs leading-relaxed text-[#E8DFC9]">
+                    {errorMessage}
                   </p>
                 </div>
               </div>
@@ -222,9 +249,21 @@ export default function ResultsPage() {
           )}
 
           <p className="text-xs text-[#A8B99A]">
-            Prediction slot uses live backend output when connected.
+            {status === 'success'
+              ? 'Live Random Forest prediction from the Flask backend.'
+              : 'No mock or hardcoded predictions are displayed.'}
           </p>
         </div>
+      </div>
+
+      {/* Soil-pH-only & Non-guarantee Disclaimer */}
+      <div className="flex items-start gap-3 rounded-2xl border border-[#A8B99A]/60 bg-[#E8DFC9]/55 px-5 py-4 text-xs leading-relaxed text-[#26352B]">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#234D35]" />
+        <p>
+          <strong className="text-[#234D35]">Important Note:</strong>{' '}
+          {prediction?.note ||
+            'Predictions are based only on soil pH using the trained Random Forest Classifier. Model scores represent class rankings from the dataset and are not guarantees of crop suitability or cultivation success.'}
+        </p>
       </div>
 
       {/* Visual pH Scale */}
@@ -237,7 +276,7 @@ export default function ResultsPage() {
             Position of your sample on the 0–14 spectrum
           </span>
         </div>
-        <PhScale ph={ph} />
+        <PhScale ph={displayedPh} />
       </section>
 
       {/* Up to Three Recommended Crop Classes with Model Percentage Scores */}
@@ -248,7 +287,7 @@ export default function ResultsPage() {
               Top 3 Recommended Crop Classes
             </h2>
             <p className="text-xs text-[#26352B]/70 mt-1">
-              Ranked crop probabilities returned as percentages by the Random Forest model.
+              Model-ranked crop scores returned by the Random Forest classifier for soil pH alone.
             </p>
           </div>
           <span className="inline-flex w-fit items-center rounded-full bg-[#F6F4E9] px-3 py-1 text-xs font-medium text-[#234D35] border border-[#E8DFC9]">
@@ -256,7 +295,7 @@ export default function ResultsPage() {
               ? 'Loading scores...'
               : hasRecommendations
                 ? `${prediction.recommendations.length} classes returned`
-                : 'Empty / awaiting model'}
+                : 'Unavailable'}
           </span>
         </div>
 
@@ -314,13 +353,13 @@ export default function ResultsPage() {
                       </span>
                     </div>
                     <p className="mt-4 font-display text-lg font-semibold text-[#26352B]/55">
-                      Crop Class Slot {slot}
+                      Unavailable
                     </p>
                     <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[#E8DFC9]">
                       <div className="h-full w-0 rounded-full bg-[#5B8C51]" />
                     </div>
                     <p className="mt-2.5 text-[11px] text-[#26352B]/55">
-                      Waiting for backend probability score
+                      Start the Flask backend and click Retry
                     </p>
                   </div>
                 ))}

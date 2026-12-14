@@ -1,22 +1,26 @@
 /**
- * Client service for the future Python ML backend (Random Forest Classifier).
+ * Client service for the AgroSense Flask ML backend.
  *
- * Expected backend endpoint:
- *   POST {VITE_API_BASE_URL}/predict
+ * Backend endpoint:
+ *   POST {VITE_API_BASE_URL}/api/predict
  *   Request body: { "ph": 6.5 }
  *   Expected JSON response:
  *     {
- *       "predicted_crop": "rice",
+ *       "success": true,
+ *       "ph": 6.5,
+ *       "predicted_crop": "blackgram",
  *       "recommendations": [
- *         { "crop": "rice", "score": 68.4 },
- *         { "crop": "maize", "score": 21.1 },
- *         { "crop": "jute", "score": 10.5 }
- *       ]
+ *         { "crop": "blackgram", "score": 56.0 },
+ *         { "crop": "rice", "score": 29.0 },
+ *         { "crop": "grapes", "score": 10.0 }
+ *       ],
+ *       "note": "..."
  *     }
  */
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000'
+).replace(/\/+$/, '');
 
 /**
  * Normalizes a confidence/score number into a 0-100 percentage.
@@ -32,24 +36,37 @@ function normalizeScoreToPercent(rawScore) {
 }
 
 export async function fetchCropRecommendations(ph, signal) {
-  const response = await fetch(`${API_BASE_URL}/predict`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ph }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Prediction service returned HTTP ${response.status}`);
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ph }),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    throw new Error(
+      `Unable to reach the Flask API at ${API_BASE_URL}/api/predict. Make sure the backend server is running.`
+    );
   }
 
-  const data = await response.json();
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
 
-  const rawList = Array.isArray(data.recommendations)
-    ? data.recommendations
-    : Array.isArray(data.top_crops)
-      ? data.top_crops
-      : [];
+  if (!response.ok || data?.success === false) {
+    const serverMessage =
+      data?.error || `Prediction service returned HTTP ${response.status}.`;
+    throw new Error(serverMessage);
+  }
+
+  const rawList = Array.isArray(data?.recommendations) ? data.recommendations : [];
 
   const recommendations = rawList.slice(0, 3).map((item) => ({
     crop: String(item.crop ?? item.label ?? item.name ?? '').trim(),
@@ -59,13 +76,14 @@ export async function fetchCropRecommendations(ph, signal) {
   }));
 
   const predictedCrop =
-    data.predicted_crop ||
-    data.prediction ||
-    recommendations[0]?.crop ||
-    null;
+    data?.predicted_crop || recommendations[0]?.crop || null;
 
   return {
+    ph: data?.ph ?? ph,
     predictedCrop,
     recommendations,
+    note:
+      data?.note ||
+      'Predictions are based only on soil pH using a Random Forest Classifier and are not guarantees of crop suitability or farming success.',
   };
 }
