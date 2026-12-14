@@ -1,0 +1,61 @@
+{
+  "project": "AgroSense - Soil pH Based Crop Recommendation System",
+  "trained_at_utc": "2026-12-14T08:14:28.277465+00:00",
+  "algorithm": "RandomForestClassifier",
+  "hyperparameters": {
+    "n_estimators": 200,
+    "random_state": 42,
+    "class_weight": "balanced"
+  },
+  "serialization": {
+    "library": "joblib",
+    "compress": 3,
+    "file_size_bytes": 8855618,
+    "file_size_mb": 8.45
+  },
+  "input_features": [
+    "ph"
+  ],
+  "target_column": "label",
+  "train_test_split": {
+    "test_size": 0.2,
+    "stratified": true,
+    "random_state": 42,
+    "train_samples": 1760,
+    "test_samples": 440
+  },
+  "preprocessing": {
+    "raw_row_count": 2200,
+    "cleaned_row_count": 2200,
+    "removed_total": 0,
+    "removed_missing_ph": 0,
+    "removed_missing_label": 0,
+    "removed_invalid_ph_outside_0_14": 0
+  },
+  "num_classes": 22,
+  "class_names": [
+    "apple",
+    "banana",
+    "blackgram",
+    "chickpea",
+    "coconut",
+    "coffee",
+    "cotton",
+    "grapes",
+    "jute",
+    "kidneybeans",
+    "lentil",
+    "maize",
+    "mango",
+    "mothbeans",
+    "mungbean",
+    "muskmelon",
+    "orange",
+    "papaya",
+    "pigeonpeas",
+    "pomegranate",
+    "rice",
+    "watermelon"
+  ],
+  "model_note": "Predictions use soil pH only. Class scores are model-ranked predictions from RandomForestClassifier.predict_proba(), not guaranteed suitable crops or calibrated farming success probabilities."
+}
